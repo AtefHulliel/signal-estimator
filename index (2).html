@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Match simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical, calm, a match-day results board
+   IDEA: the NRMP algorithm as a departures board: you move down your list as seats close
+   PICTURE: your rank list as live rows, then where you land, then the round-by-round replay
+   COLOUR+TYPE: deep green ground, lime-white, coral for rejection; Inter Tight + Inter
+   LAYOUT: finding on top, inputs, results bars, replay log, method */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1513);--ink:light-dark(#14201d,#e8efec);--mute:light-dark(#5b6b66,#98a8a2);--line:light-dark(#dfe6e3,#25312d);--deep:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--blue:light-dark(#0b6b5c,#7fd1bd);--soft:light-dark(#f2f6f4,#16201d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1100px;margin:0 auto}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;font-weight:700;line-height:1.1;text-wrap:balance;margin:0}h2{font-size:clamp(22px,3vw,30px);margin-bottom:6px}
+.sub{color:var(--mute);font-size:15px;margin:0 0 18px}
+button,select,input{font:inherit;font-size:16px}
+button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 16px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.hero{background:var(--deep);color:#fff}.hero .sub{color:#bfe0d6}
+.hero h1{font-size:clamp(32px,5vw,50px)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0;margin-top:26px;border-top:1px solid #2c6b5f}
+.kpi{padding:16px 0 4px;border-bottom:1px solid #2c6b5f}.kpi b{display:block;font-size:clamp(34px,5vw,52px);line-height:1.05;color:var(--lime)}.kpi span{font-size:14px;color:#bfe0d6}
+.bar{height:8px;background:#0a5b4f;border-radius:4px;margin-top:18px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--lime);transition:width .2s}
+</style>
+<section class="band hero"><div class="wrap">
+<h1 id="finding">Match simulation with the real algorithm</h1>
+<p class="sub" id="findSub">A synthetic market with hundreds of competitors, each with their own rank list, run through the deferred acceptance algorithm (Roth–Peranson) hundreds of times.</p>
+<div class="kpis">
+<div class="kpi"><b class="num" id="kMatch">–</b><span>Chance you match</span></div>
+<div class="kpi"><b class="num" id="kTop">–</b><span id="kTopL">Most likely program</span></div>
+<div class="kpi"><b class="num" id="kTop3">–</b><span>In one of your top 3 choices</span></div>
+<div class="kpi"><b class="num" id="kMkt">–</b><span>Match rate among competitors</span></div>
+</div>
+<div class="bar" aria-hidden="true"><i id="prog"></i></div>
+</div></section>
+
+<style>
+.rol{border-top:2px solid var(--ink)}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr) 150px 72px 72px 96px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.row.head{font-size:13px;color:var(--mute);padding:6px 0}
+.pos{font-size:22px;font-weight:700;color:var(--blue);text-align:center}
+.nm{font-weight:500}.nm small{display:block;color:var(--mute);font-weight:400;font-size:13px}
+.row input[type=number]{width:100%;min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:0 6px;text-align:center}
+.row select{width:100%;min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:0 6px}
+.row input[type=number]{-moz-appearance:textfield;appearance:textfield}.row input::-webkit-inner-spin-button,.row input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}.mv{display:flex;gap:4px}.mv button{min-height:40px;padding:0;width:44px}
+.ctl{display:flex;flex-wrap:wrap;gap:18px;align-items:center;margin-top:22px}
+.ctl label{color:var(--mute);font-size:14px}
+.ctl input[type=range]{width:220px;accent-color:var(--deep)}
+.go{background:var(--deep);color:#fff;border-color:var(--deep);font-weight:700;padding:0 26px}
+@media(max-width:700px){.row{grid-template-columns:32px minmax(0,1fr) minmax(0,1fr) 92px;row-gap:6px}.row.head{display:none}.row .nm,.row .c-im{grid-column:2/5}.row .pos{grid-row:1/4}.row .c-s,.row .c-n{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--mute)}.row .c-s input,.row .c-n input{flex:1}.row .c-s::before{content:"Seats"}.row .c-n::before{content:"Interv."}}
+</style>
+<section class="band"><div class="wrap">
+<h2>Your rank order list</h2>
+<p class="sub">Order programs by your true preference with the arrows, and update your impression after each interview. The current order is a placeholder until you set your real one.</p>
+<div class="rol" id="rol"></div>
+<div class="ctl">
+<label for="str">Your strength vs. competitors in the specialty</label>
+<input type="range" id="str" min="5" max="95" step="5" value="50">
+<b class="num" id="strOut">50</b>
+<label for="runs">Simulated markets</label>
+<select id="runs"><option>100</option><option selected>200</option><option>400</option></select>
+<button class="go" id="run">Run simulation</button>
+</div>
+</div></section>
+
+<style>
+.res{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:40px}
+@media(max-width:860px){.res{grid-template-columns:1fr}}
+.hb{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr) 52px;gap:10px;align-items:center;font-size:14px;padding:5px 0}
+.hb .t{height:20px;background:var(--soft);border-radius:4px;overflow:hidden}.hb .t i{display:block;height:100%;background:var(--blue);border-radius:4px}
+.hb.un .t i{background:var(--coral)}
+.hb .v{text-align:right;font-weight:500}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:start}th{color:var(--mute);font-weight:500;font-size:13px}td.n{text-align:right}
+.note{font-size:13px;color:var(--mute);margin-top:10px}
+</style>
+<section class="band" style="background:var(--soft)"><div class="wrap">
+<h2>Where you are likely to land</h2>
+<p class="sub" id="resSub">Run the simulation to see results.</p>
+<div class="res">
+<div><div id="bars"></div></div>
+<div>
+<table class="stack"><thead><tr><th>Program</th><th>Your rank there (median)</th><th>Deepest rank the program reaches</th></tr></thead><tbody id="depth"></tbody></table>
+<p class="note">"Deepest rank" is the lowest position on the program's list that matched there. It is not an input: it emerges from competitors' choices. When someone above you goes to a program they prefer, the program has to go further down its list.</p>
+</div></div>
+</div></section>
+
+<style>
+.rp-h{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+ol.log{list-style:none;margin:18px 0 0;padding:0;border-inline-start:3px solid var(--line)}
+ol.log li{position:relative;padding-block:8px;padding-inline:22px 0;font-size:15px}
+ol.log li::before{content:"";position:absolute;inset-inline-start:-8px;top:15px;width:13px;height:13px;border-radius:50%;background:var(--bg);border:3px solid var(--blue)}
+ol.log li.bad::before{border-color:var(--coral)}ol.log li.win::before{background:var(--blue)}
+ol.log .r{font-size:12px;color:var(--mute);display:block}
+.chip{display:inline-block;padding:0 8px;border-radius:6px;background:var(--soft);font-weight:500}
+</style>
+<section class="band"><div class="wrap">
+<div class="rp-h"><div><h2>Replay one Match step by step</h2>
+<p class="sub">One simulated market: where you applied each round, who bumped you, and why a seat opened up for you.</p></div>
+<button id="again">New market</button></div>
+<ol class="log" id="log"><li>Press "Run simulation" or "New market".</li></ol>
+</div></section>
+
+<style>
+details{border-top:1px solid var(--line);padding-top:12px;max-width:820px}summary{cursor:pointer;font-weight:500;min-height:44px}
+details li{margin-bottom:6px}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+<details><summary>How this simulator works, and its limits</summary>
+<ol>
+<li><b>Market:</b> your 12 programs plus 60 synthetic Neurology and 40 synthetic IM programs, each interviewing 11–12 applicants per seat.</li>
+<li><b>Competitors:</b> enough of them that the average competitor has about 7 interviews. Stronger competitors get more interviews, at more desirable programs.</li>
+<li><b>Program lists:</b> each program ranks interviewees by applicant strength plus an interview-specific "fit". An excellent impression raises your fit a little; a weak one lowers it. Programs rank 75–95% of their interviewees.</li>
+<li><b>Competitor lists:</b> each competitor ranks programs by desirability plus personal taste (NYU, for example, is more desirable than a community program).</li>
+<li><b>Algorithm:</b> applicant-proposing deferred acceptance, the same core the NRMP uses. Couples and supplemental lists are not modeled.</li>
+<li><b>Limits:</b> the market is synthetic, and program desirability and your strength are estimates. Use the results to compare scenarios, not as a prediction.</li>
+</ol>
+<p class="note">The market and competitors on this page are randomly generated; all figures are simulated.</p>
+</details>
+</div></section>
+
+<script>
+// Match market simulator: synthetic competitors + applicant-proposing deferred acceptance (Gale-Shapley / Roth-Peranson core)
+const MatchEngine = (() => {
+  function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
+  function gauss(r) { let u = 0, v = 0; while (u === 0) u = r(); v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+  function normInv(p) { // Acklam approximation
+    const a = [-39.6968302866538, 220.946098424521, -275.928510446969, 138.357751867269, -30.6647980661472, 2.50662827745924];
+    const b = [-54.4760987982241, 161.585836858041, -155.698979859887, 66.8013118877197, -13.2806815528857];
+    const c = [-0.00778489400243029, -0.322396458041136, -2.40076886, -2.54973253934373, 4.37466414146497, 2.93816398269878];
+    const d = [0.00778469570904146, 0.32246712907004, 2.445134137143, 3.75440866190742];
+    const pl = 0.02425; let q, r;
+    if (p < pl) { q = Math.sqrt(-2 * Math.log(p)); return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+    if (p > 1 - pl) { q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+    q = p - 0.5; r = q * q; return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+  }
+
+  // cfg: { mine: [{name, spec:'N'|'IM', seats, interviewed, desir(0-1), impression: 1|0|-1|null}], order:[indices into mine],
+  //        strength: percentile 0-100 (100 = best), outside: {N:{programs,seats,ratio}, IM:{...}}, seed }
+  function topK(idx, key, k) { // partial quickselect: largest k keys to front
+    let lo = 0, hi = idx.length - 1;
+    while (lo < hi) {
+      const pv = key[idx[(lo + hi) >> 1]]; let i = lo, j = hi;
+      while (i <= j) { while (key[idx[i]] > pv) i++; while (key[idx[j]] < pv) j--; if (i <= j) { const t = idx[i]; idx[i] = idx[j]; idx[j] = t; i++; j--; } }
+      if (k - 1 <= j) hi = j; else if (k - 1 >= i) lo = i; else break;
+    }
+  }
+  function buildMarket(cfg, r) {
+    const progs = [];
+    cfg.mine.forEach((m, i) => progs.push({ name: m.name, spec: m.spec, seats: m.seats, N: m.interviewed, d: m.desir, mineIdx: i }));
+    for (const spec of ['N', 'IM']) {
+      const o = cfg.outside[spec];
+      for (let k = 0; k < o.programs; k++) {
+        const seats = Math.max(2, Math.round(o.seats * (0.5 + r())));
+        progs.push({ name: (spec === 'N' ? 'Neuro' : 'IM') + ' program ' + (k + 1), spec, seats, N: Math.round(seats * o.ratio * (0.8 + 0.4 * r())), d: 0.2 + 0.65 * r(), mineIdx: -1 });
+      }
+    }
+    // applicant pools per specialty sized so the average applicant has ~interviewsPer interviews
+    const apps = [{ me: true, spec: 'both', q: normInv(Math.min(0.995, Math.max(0.005, cfg.strength / 100))), interviews: [] }];
+    const poolBy = {};
+    for (const spec of ['N', 'IM']) {
+      const slots = progs.filter(p => p.spec === spec).reduce((s, p) => s + p.N, 0);
+      const A = Math.round(slots / cfg.interviewsPer);
+      poolBy[spec] = [];
+      for (let i = 0; i < A; i++) { const a = { me: false, spec, q: gauss(r), interviews: [] }; poolBy[spec].push(apps.length); apps.push(a); }
+    }
+    // interviews: me at my programs; others sampled weighted (stronger applicants more likely at more desirable programs)
+    progs.forEach((p, j) => {
+      const pool = poolBy[p.spec];
+      const need = p.mineIdx >= 0 ? p.N - 1 : p.N;
+      const n = pool.length, key = new Float64Array(n), idx = new Int32Array(n);
+      for (let t = 0; t < n; t++) { const q = apps[pool[t]].q; key[t] = Math.log(r() + 1e-12) / Math.exp(0.9 * q + 1.6 * q * (p.d - 0.5)); idx[t] = t; }
+      const kk = Math.min(need, n); topK(idx, key, kk);
+      p.interviewees = Array.from(idx.subarray(0, kk), t => pool[t]);
+      if (p.mineIdx >= 0) p.interviewees.push(0);
+      p.interviewees.forEach(ai => apps[ai].interviews.push(j));
+    });
+    // program rank lists: score = 0.75*q + 0.65*fit (+ impression for me); rank top ~75-95%
+    progs.forEach((p, j) => {
+      const frac = 0.75 + 0.2 * r();
+      const sc = p.interviewees.map(ai => {
+        let fit = gauss(r);
+        if (ai === 0) { const im = cfg.mine[p.mineIdx].impression; if (im === 1) fit += 0.5; else if (im === -1) fit -= 0.5; }
+        return [0.75 * apps[ai].q + 0.65 * fit, ai];
+      });
+      sc.sort((x, y) => y[0] - x[0]);
+      p.rol = sc.slice(0, Math.max(p.seats, Math.round(sc.length * frac))).map(x => x[1]);
+      p.rankOf = new Map(); p.rol.forEach((ai, k) => p.rankOf.set(ai, k + 1));
+      p.myRank = p.mineIdx >= 0 ? (p.rankOf.get(0) || null) : null;
+    });
+    // applicant rank lists: utility = desirability + idiosyncratic taste; ~8% leave a program off
+    apps.forEach((a, ai) => {
+      if (ai === 0) { a.rol = cfg.order.map(mi => progs.findIndex(p => p.mineIdx === mi)); return; }
+      const u = a.interviews.map(j => [1.4 * progs[j].d + 0.6 * gauss(r), j]).filter(() => r() > 0.08);
+      u.sort((x, y) => y[0] - x[0]);
+      a.rol = u.map(x => x[1]);
+    });
+    return { progs, apps };
+  }
+
+  // applicant-proposing deferred acceptance, with trace of events touching me (applicant 0)
+  function runDA(mk, trace) {
+    const { progs, apps } = mk;
+    const next = new Int32Array(apps.length), held = progs.map(() => []), matched = new Int32Array(apps.length).fill(-1);
+    const log = []; let round = 0;
+    let free = []; for (let i = 0; i < apps.length; i++) if (apps[i].rol.length) free.push(i);
+    while (free.length) {
+      round++; const nf = [];
+      for (const ai of free) {
+        const a = apps[ai];
+        while (next[ai] < a.rol.length) {
+          const j = a.rol[next[ai]++], p = progs[j], rk = p.rankOf.get(ai);
+          if (ai === 0 && trace) log.push({ t: 'apply', round, prog: j, rank: rk || null });
+          if (!rk) { if (ai === 0 && trace) log.push({ t: 'unranked', round, prog: j }); continue; }
+          const h = held[j];
+          if (h.length < p.seats) { h.push(ai); matched[ai] = j; if (ai === 0 && trace) log.push({ t: 'held', round, prog: j, rank: rk, fill: h.length, seats: p.seats }); break; }
+          let worst = 0; for (let k = 1; k < h.length; k++) if (p.rankOf.get(h[k]) > p.rankOf.get(h[worst])) worst = k;
+          const wa = h[worst], wr = p.rankOf.get(wa);
+          if (rk < wr) {
+            h[worst] = ai; matched[ai] = j; matched[wa] = -1; nf.push(wa);
+            if (trace && wa === 0) {
+              const from = a.rol[next[ai] - 2]; // where the bumper came from (previous choice) if any
+              log.push({ t: 'bumped', round, prog: j, rank: wr, by: ai, byRank: rk, byFrom: next[ai] >= 2 ? from : null, byChoice: next[ai] });
+            }
+            if (ai === 0 && trace) log.push({ t: 'held', round, prog: j, rank: rk, fill: h.length, seats: p.seats, displaced: wa, displacedRank: wr });
+            break;
+          }
+          if (ai === 0 && trace) log.push({ t: 'full', round, prog: j, rank: rk, cutoff: wr, seats: p.seats });
+        }
+      }
+      free = nf;
+    }
+    const fill = progs.map((p, j) => { let m = 0; for (const ai of held[j]) m = Math.max(m, p.rankOf.get(ai)); return { filled: held[j].length, deepest: m }; });
+    return { myProg: matched[0], log, fill, rounds: round, matched };
+  }
+
+  function simulate(cfg, runs, onProgress) {
+    const r = rng(cfg.seed || 12345);
+    const nMine = cfg.mine.length;
+    const res = { runs, matchAt: new Array(nMine).fill(0), unmatched: 0, myRanks: cfg.mine.map(() => []), deepest: cfg.mine.map(() => []), marketMatchRate: 0 };
+    for (let t = 0; t < runs; t++) {
+      const mk = buildMarket(cfg, r); const out = runDA(mk, false);
+      if (out.myProg >= 0) res.matchAt[mk.progs[out.myProg].mineIdx]++; else res.unmatched++;
+      mk.progs.forEach((p, j) => { if (p.mineIdx >= 0) { res.myRanks[p.mineIdx].push(p.myRank); res.deepest[p.mineIdx].push(out.fill[j].deepest); } });
+      let m = 0, n = 0; for (let i = 1; i < mk.apps.length; i++) if (mk.apps[i].rol.length) { n++; if (out.matched[i] >= 0) m++; }
+      res.marketMatchRate += m / n / runs;
+    }
+    return res;
+  }
+  function replay(cfg, seed) { const r = rng(seed); const mk = buildMarket(cfg, r); const out = runDA(mk, true); return { mk, out }; }
+  return { simulate, replay, buildMarket, runDA };
+})();
+
+
+</script>
+<script>
+{
+const DEF=[
+{name:"Bridgeport/Yale",spec:"IM",seats:21,interviewed:253,desir:0.7,impression:null,state:"upcoming"},
+{name:"U Tennessee",spec:"N",seats:8,interviewed:85,desir:0.55,impression:null,state:"upcoming"},
+{name:"Central Michigan",spec:"IM",seats:15,interviewed:168,desir:0.45,impression:null,state:"upcoming"},
+{name:"JFK Medical Center",spec:"N",seats:8,interviewed:81,desir:0.45,impression:null,state:"upcoming"},
+{name:"UAMS",spec:"N",seats:6,interviewed:90,desir:0.55,impression:null,state:"upcoming"},
+{name:"Rosalind Franklin/McHenry",spec:"IM",seats:11,interviewed:211,desir:0.4,impression:null,state:"upcoming"},
+{name:"NYU Grossman",spec:"N",seats:7,interviewed:248,desir:0.95,impression:null,state:"upcoming"},
+{name:"Med College Wisconsin",spec:"N",seats:7,interviewed:117,desir:0.7,impression:1,state:"done"},
+{name:"Geisinger",spec:"N",seats:4,interviewed:99,desir:0.55,impression:1,state:"done"},
+{name:"U Nebraska",spec:"N",seats:7,interviewed:78,desir:0.5,impression:1,state:"done"},
+{name:"Mary Washington",spec:"N",seats:4,interviewed:82,desir:0.4,impression:null,state:"upcoming"},
+{name:"UTMB",spec:"N",seats:7,interviewed:80,desir:0.5,impression:0,state:"done"}];
+let S;try{S=JSON.parse(localStorage.getItem("matchsim-v1"))}catch(e){}
+if(!S||!S.mine||S.mine.length!==DEF.length)S={mine:DEF.map(x=>({...x})),order:DEF.map((_,i)=>i),strength:50};
+const save=()=>{try{localStorage.setItem("matchsim-v1",JSON.stringify(S))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const SPEC={N:"Neurology",IM:"Internal Medicine"};
+const IMP=[["null","Not yet"],["1","Excellent"],["0","Average"],["-1","Weak"]];
+function renderRol(){
+$("rol").innerHTML='<div class="row head"><span>#</span><span>Program</span><span class="c-im">Interview impression</span><span>Seats</span><span>Interviewed</span><span>Move</span></div>'+
+S.order.map((mi,k)=>{const m=S.mine[mi];return `<div class="row"><span class="pos num">${k+1}</span><span class="nm">${esc(m.name)}<small>${SPEC[m.spec]}</small></span>
+<span class="c-im"><select data-i="${mi}" data-f="impression" aria-label="Impression ${esc(m.name)}">${IMP.map(([v,l])=>`<option value="${v}" ${String(m.impression)===v?"selected":""}>${l}</option>`).join("")}</select></span>
+<span class="c-s"><input type="number" min="1" max="60" data-i="${mi}" data-f="seats" value="${m.seats}" aria-label="Seats ${esc(m.name)}"></span>
+<span class="c-n"><input type="number" min="5" max="600" data-i="${mi}" data-f="interviewed" value="${m.interviewed}" aria-label="Interviewed ${esc(m.name)}"></span>
+<span class="mv"><button data-up="${k}" aria-label="Move up ${esc(m.name)}">▲</button><button data-dn="${k}" aria-label="Move down ${esc(m.name)}">▼</button></span></div>`}).join("");}
+$("rol").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const o=S.order;
+if(b.dataset.up!==undefined){const k=+b.dataset.up;if(k>0)[o[k-1],o[k]]=[o[k],o[k-1]];}
+if(b.dataset.dn!==undefined){const k=+b.dataset.dn;if(k<o.length-1)[o[k+1],o[k]]=[o[k],o[k+1]];}
+save();renderRol();});
+$("rol").addEventListener("change",e=>{const t=e.target,m=S.mine[+t.dataset.i];if(!m)return;
+if(t.dataset.f==="impression")m.impression=t.value==="null"?null:+t.value;else{const v=Math.round(+t.value);if(v>0)m[t.dataset.f]=v;}
+if(m.interviewed<=m.seats)m.interviewed=m.seats+1;save();});
+$("str").value=S.strength;$("strOut").textContent=S.strength;
+$("str").addEventListener("input",e=>{S.strength=+e.target.value;$("strOut").textContent=S.strength;save();});
+const cfg=seed=>({mine:S.mine.map(m=>({...m})),order:S.order.slice(),strength:S.strength,interviewsPer:7,seed,outside:{N:{programs:60,seats:7,ratio:11},IM:{programs:40,seats:15,ratio:12}}});
+const pct=x=>x>=0.995?"+99%":Math.round(x*100)+"%";
+const med=a=>{const b=a.filter(x=>x!=null).sort((x,y)=>x-y);return b.length?b[Math.floor(b.length/2)]:null};
+let busy=false;
+function runAll(){if(busy)return;busy=true;$("run").disabled=true;
+const N=+$("runs").value,c=cfg(Date.now()%100000+1),CH=10;let done=0;
+const agg={matchAt:S.mine.map(()=>0),un:0,myRanks:S.mine.map(()=>[]),deep:S.mine.map(()=>[]),unr:S.mine.map(()=>0),mkt:0};
+const step=()=>{const r=MatchEngine.simulate({...c,seed:c.seed+done*7919},CH);
+r.matchAt.forEach((v,i)=>agg.matchAt[i]+=v);agg.un+=r.unmatched;agg.mkt+=r.marketMatchRate*CH;
+r.myRanks.forEach((a,i)=>a.forEach(x=>{if(x==null)agg.unr[i]++;else agg.myRanks[i].push(x)}));r.deepest.forEach((a,i)=>agg.deep[i].push(...a));
+done+=CH;$("prog").style.width=(100*done/N)+"%";
+if(done<N)setTimeout(step,0);else{show(agg,N);busy=false;$("run").disabled=false;}};
+setTimeout(step,20);replay();}
+function show(a,N){const pm=1-a.un/N;$("kMatch").textContent=pct(pm);
+let best=0;a.matchAt.forEach((v,i)=>{if(v>a.matchAt[best])best=i});
+$("kTop").textContent=pct(a.matchAt[best]/N);$("kTopL").textContent="Most likely: "+S.mine[best].name;
+$("kTop3").textContent=pct(S.order.slice(0,3).reduce((s,mi)=>s+a.matchAt[mi],0)/N);$("kMkt").textContent=pct(a.mkt/N);
+$("finding").textContent=`About ${pct(pm)} chance to match, most likely at ${S.mine[best].name}`;
+$("findSub").textContent=`Across ${N} synthetic markets of about 2,000 competitors each, with your strength set at ${S.strength} of 100.`;
+$("resSub").textContent="Share of markets in which you matched at each program, in your rank order.";
+const rows=S.order.map((mi,k)=>({l:(k+1)+". "+S.mine[mi].name,v:a.matchAt[mi]/N}));rows.push({l:"Unmatched",v:a.un/N,un:1});
+const mx=Math.max(...rows.map(r=>r.v),0.01);
+$("bars").innerHTML=rows.map(r=>`<div class="hb ${r.un?"un":""}"><span>${esc(r.l)}</span><span class="t"><i style="width:${(100*r.v/mx).toFixed(1)}%"></i></span><span class="v num">${pct(r.v)}</span></div>`).join("");
+$("depth").innerHTML=S.order.map(mi=>{const m=S.mine[mi],mr=med(a.myRanks[mi]),dp=med(a.deep[mi]);const unr=a.unr[mi]/N;
+return `<tr><td>${esc(m.name)}</td><td class="n num">${mr==null?"Not ranked":"#"+mr}${unr>0.05?` <small>(not ranked ${pct(unr)})</small>`:""}</td><td class="n num">#${dp} <small>(${(dp/m.seats).toFixed(1)}× seats)</small></td></tr>`}).join("");}
+let rseed=1;
+function replay(){rseed=(rseed*48271+Date.now())%2147483647||1;const {mk,out}=MatchEngine.replay(cfg(rseed),rseed);const P=mk.progs,nm=j=>`<span class="chip">${esc(P[j].name)}</span>`;
+const L=[];for(const e of out.log){const R=`<span class="r">Round ${e.round}</span>`;
+if(e.t==="apply")continue;
+if(e.t==="unranked")L.push(`<li class="bad">${R}${nm(e.prog)} did not rank you, so you moved to your next choice.</li>`);
+if(e.t==="held")L.push(`<li>${R}You applied to ${nm(e.prog)}, where you are ranked #${e.rank}. Tentatively held (${e.fill} of ${e.seats} seats taken)${e.displaced!=null?`, bumping a competitor ranked #${e.displacedRank}`:""}.</li>`);
+if(e.t==="full")L.push(`<li class="bad">${R}You applied to ${nm(e.prog)}, where you are ranked #${e.rank}, but all ${e.seats} seats are tentatively held by people ranked above you (lowest #${e.cutoff}), so you were rejected.</li>`);
+if(e.t==="bumped"){const why=e.byFrom!=null?`was rejected by ${nm(e.byFrom)} (their choice #${e.byChoice-1}) and moved down their list`:"had this program as their first choice";
+L.push(`<li class="bad">${R}A competitor ranked #${e.byRank} at ${nm(e.prog)} ${why}, and bumped you because they rank above you (#${e.rank}).</li>`);}}
+const me=out.myProg;
+L.push(me>=0?`<li class="win"><span class="r">Finished after ${out.rounds} rounds</span><b>Matched: ${esc(P[me].name)}</b>, your choice #${S.order.indexOf(P[me].mineIdx)+1}. The program went down to rank #${out.fill[me].deepest}; you were #${P[me].myRank}.</li>`:`<li class="bad"><span class="r">Finished after ${out.rounds} rounds</span><b>Unmatched in this market.</b></li>`);
+$("log").innerHTML=L.join("");}
+$("run").addEventListener("click",runAll);$("again").addEventListener("click",replay);
+renderRol();
+}
+</script>
+</body>
+</html>
